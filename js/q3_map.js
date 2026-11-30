@@ -81,21 +81,26 @@ function drawQ3Map(selectedYear = "All", selectedState = "All") {
         // Blue gradient color scale
         const colorScale = d3.scaleSequential()
             .domain([minVal, maxVal])
-            .interpolator(d3.interpolateBlues);
+            .interpolator(t => d3.interpolateBlues(0.12 + t * 0.85));
 
         const mapGroup = svg.append("g");
         const labelGroup = svg.append("g");
 
         drawLegend(svg, width, height, minVal, maxVal);
 
+        const getRegionInfo = (d) => {
+            const props = d.properties || {};
+            const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
+            const code = stateNameToCode[fullName] || fullName;
+            return {fullName, code};
+        }
+
             mapGroup.selectAll("path")
                 .data(geojson.features)
                 .join("path")
                 .attr("d", pathGenerator)
                 .attr("fill", d => {
-                    const props = d.properties;
-                    const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
-                    const code = stateNameToCode[fullName] || fullName;
+                    const {code} = getRegionInfo(d);
 
                     // If a specific state is selected in the top filter, the unselected states can be visually dimmed.
                     if (selectedState !== "All" && code !== selectedState) {
@@ -105,25 +110,31 @@ function drawQ3Map(selectedYear = "All", selectedState = "All") {
                     return colorScale(cases);
                 })
                 .attr("stroke", d => {
-                    const props = d.properties;
-                    const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
-                    const code = stateNameToCode[fullName] || fullName;
-                    return code === maxStateCode ? "#ef4444" : "#475569";
+                    const {code} = getRegionInfo(d);
+                    return code === maxStateCode ? "#fc0000" : "#475569";
                 })
                 .attr("stroke-width", d => {
-                    const props = d.properties;
-                    const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
-                    const code = stateNameToCode[fullName] || fullName;
+                    const {code} = getRegionInfo(d);
                     return code === maxStateCode ? 3 : 1;
                 })
+                .style("cursor", "pointer")
                 .on("mouseover", function(event, d){
-                    const props = d.properties;
-                    const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
-                    const code = stateNameToCode[fullName] || fullName;
+                    const {fullName, code} = getRegionInfo(d);
                     const casesVal = stateCases[code];
                     const formattedCases = casesVal !== undefined 
                         ? (isPerCapita ? casesVal.toFixed(1) + " per 100k" : Math.round(casesVal).toLocaleString()) 
                         : "N/A";
+
+                    const el = d3.select(this);
+                    el.attr("data-orig-stroke", el.attr("stroke"))
+                        .attr("data-orig-width", el.attr("stroke-width"))
+                        .raise()
+                        .transition()
+                        .duration(120)
+                        .attr("stroke", "#e65100")
+                        .attr("stroke-width", 3);
+
+                        labelGroup.raise();
 
                     tooltip.style("visibility", "visible")
                         .html(`<strong>${fullName} (${code})</strong><br>${displayTitle}<br>Cases: <strong>${formattedCases}</strong>`);
@@ -132,29 +143,66 @@ function drawQ3Map(selectedYear = "All", selectedState = "All") {
                     tooltip.style("top", (event.clientY -15) + "px")
                         .style("left", (event.clientX + 15) + "px");
                 })
-                .on("mouseout", () => {
+                .on("mouseout", function() {
+                    const el = d3.select(this);
+                    el.transition()
+                        .duration(120)
+                        .attr("stroke", el.attr("data-orig-stroke") || "#475569")
+                        .attr("stroke-width", el.attr("data-orig-width") || 1);
+
                     tooltip.style("visibility", "hidden");
                 });
 
-            labelGroup.selectAll("text")
-                .data(geojson.features)
-                .join("text")
-                .attr("transform", d => {
-                    const centroid = pathGenerator.centroid(d);
-                    return `translate(${centroid[0]}, ${centroid[1]})`;
-                })
-                .attr("text-anchor", "middle")
-                .attr("dy", ".35em")
-                .text(d => {
-                    const props = d.properties;
-                    const fullName = props.STATE_NAME || props.state_name || props.NAME || props.name || "";
-                    const code = stateNameToCode[fullName] || fullName;
-                    return code;
-                })
-                .style("font-size", "11px")
-                .style("font-weight", "600")
-                .style("fill", "#0f172a")
-                .style("pointer-events", "none")
+
+        const getLabelPos = (d) => {
+            const { code } = getRegionInfo(d);
+            const centroid = pathGenerator.centroid(d);
+            let x = centroid[0];
+            let y = centroid[1];
+
+            if (isNaN(x) || isNaN(y)) return { x: 0, y: 0, ox: 0, oy: 0, isAct: false };
+
+            if (code === "ACT") {
+                return {
+                    x: x,
+                    y: y,
+                    ox: x + 42,
+                    oy: y + 26,
+                    isAct: true
+                };
+            }
+            return { x, y, ox: x, oy: y, isAct: false };
+        };
+
+        labelGroup.selectAll(".act-leader")
+            .data(geojson.features.filter(d => getRegionInfo(d).code === "ACT"))
+            .join("line")
+            .attr("class", "act-leader")
+            .attr("x1", d => getLabelPos(d).x)
+            .attr("y1", d => getLabelPos(d).y)
+            .attr("x2", d => getLabelPos(d).ox - 12)
+            .attr("y2", d => getLabelPos(d).oy)
+            .attr("stroke", "#0f172a")
+            .attr("stroke-width", 1.2)
+            .style("pointer-events", "none");
+
+        labelGroup.selectAll("text.state-label")
+            .data(geojson.features)
+            .join("text")
+            .attr("class", "state-label")
+            .attr("x", d => getLabelPos(d).ox)
+            .attr("y", d => getLabelPos(d).oy)
+            .attr("text-anchor", d => getLabelPos(d).isAct ? "start" : "middle")
+            .attr("dy", ".35em")
+            .text(d => getRegionInfo(d).code)
+            .style("font-size", d => getLabelPos(d).isAct ? "10px" : "11px")
+            .style("font-weight", "700")
+            .style("fill", "#0f172a")
+            .style("stroke", "#ffffff")
+            .style("stroke-width", "3px")
+            .style("stroke-linejoin", "round")
+            .style("paint-order", "stroke")
+            .style("pointer-events", "none");
 
     }).catch(error => {
         console.error("Error loading map data:", error);
@@ -235,4 +283,5 @@ function drawQ3Map(selectedYear = "All", selectedState = "All") {
             .style("fill", "#64748b")
             .text("High");
     }
+
 }

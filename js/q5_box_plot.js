@@ -60,7 +60,6 @@ function drawQ5boxplot(selectedYear = "All") {
             const q1 = d3.quantile(values, 0.25);
             const median = d3.quantile(values, 0.5);
             const q3 = d3.quantile(values, 0.75);
-            const iqr = q3 - q1;
             
             // The upper and lower whisker boundaries of a traditional box plot (typically limited to 1.5 * IQR, or otherwise set to the minimum/maximum values)
             const min = d3.min(values);
@@ -68,11 +67,11 @@ function drawQ5boxplot(selectedYear = "All") {
 
             return {
                 count: values.length,
-                min: min,
-                q1: q1,
-                median: median,
-                q3: q3,
-                max: max,
+                min: Math.max(min, 1),
+                q1: Math.max(q1, 1),
+                median: Math.max(median, 1),
+                q3: Math.max(q3, 1),
+                max: Math.max(max, 1),
                 values: values
             };
         },
@@ -102,8 +101,8 @@ function drawQ5boxplot(selectedYear = "All") {
         .padding(0.4);
 
     const maxBedDays = d3.max(boxData, d => d.max) || 100;
-    const y = d3.scaleLinear()
-        .domain([0, maxBedDays * 1.1])
+    const y = d3.scaleLog()
+        .domain([1, maxBedDays * 1.5])
         .range([innerHeight, 0])
         .nice();
 
@@ -119,7 +118,7 @@ function drawQ5boxplot(selectedYear = "All") {
     //x-axis title
     svg.append("text")
         .attr("x", innerWidth / 2)
-        .attr("y", innerHeight + 50)
+        .attr("y", innerHeight + 60)
         .attr("text-anchor", "middle")
         .attr("font-size", "11.5px")
         .attr("font-weight", "600")
@@ -127,7 +126,7 @@ function drawQ5boxplot(selectedYear = "All") {
         .text("Road User");
 
     svg.append("g")
-        .call(d3.axisLeft(y).ticks(6));
+        .call(d3.axisLeft(y).ticks(6, "~s"));
 
     //y-axis title
     svg.append("text")
@@ -181,7 +180,7 @@ function drawQ5boxplot(selectedYear = "All") {
         .attr("x", 0)
         .attr("y", d => y(d.q3))
         .attr("width", boxWidth)
-        .attr("height", d => Math.abs(y(d.q1) - y(d.q3)))
+        .attr("height", d => Math.abs(y(d.q1) - y(d.q3)), 2)
         .attr("fill", "#00a8e8")
         .attr("fill-opacity", 0.75)
         .attr("stroke", "#0b2545")

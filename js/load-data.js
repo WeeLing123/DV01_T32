@@ -163,6 +163,8 @@ function updateAllCharts() {
     const selectedYear = d3.select("#filter-year").property("value");
     const selectedState = d3.select("#filter-state").property("value");
 
+    updateKpiCards(selectedYear, selectedState);
+
     renderQ1NationalTrend(selectedYear);
     renderQ2RoadUsers(selectedYear);
     drawQ3Map(selectedYear, selectedState);
@@ -229,4 +231,100 @@ document.addEventListener("DOMContentLoaded", () => {
     sections.forEach(section => {
         observer.observe(section);
     });
+
 });
+
+function updateKpiCards(selectedYear = "All", selectedState = "All"){
+    
+    const matchYear = (d) =>
+        selectedYear === "All" ||
+        String(d.year ?? d.Year ?? d["calendar year"] ?? d["Calendar year"]) === String(selectedYear);
+
+    const matchState = (d) => {
+        if (selectedState === "All") return true;
+        const st = d.state ?? d.State ?? d.jurisdiction ?? d.Jurisdiction;
+        return st ? String(st) === String(selectedState) : true;
+    };
+
+    //Q1
+    const q1Filtered = selectedYear === "All" ? q1Data
+        : q1Data.filter(d => String(d.year) === String(selectedYear));
+
+    if(q1Filtered.length > 0){
+        const counts = q1Filtered.map(d => d.cases).filter(v => !isNaN(v));
+        const minC = d3.min(counts);
+        const maxC = d3.max(counts);
+        if (selectedYear === "All") {
+            d3.select("#kpi-q1-value").text(`${minC.toLocaleString()} - ${maxC.toLocaleString()}`);
+            d3.select("#kpi-q1-sub").text("Annual range (2011-2021)");
+        } else {
+            const totalYear = d3.sum(counts);
+            d3.select("#kpi-q1-value").text(Math.round(totalYear).toLocaleString());
+            d3.select("#kpi-q1-sub").text(`National cases in ${selectedYear}`);
+        }
+    }
+
+    //Q2
+    const q2Filtered = selectedYear === "All"
+        ? q2Data
+        : q2Data.filter(d => String(d.year) === String(selectedYear));
+
+    const q2Grouped = Array.from(
+        d3.rollup(q2Filtered, v => d3.sum(v, d => d.cases), d => d.roadUser),
+        ([group, total]) => ({ group, total })
+    ).sort((a, b) => b.total - a.total);
+
+    const q2GrandTotal = d3.sum(q2Grouped, d => d.total);
+    if (q2Grouped.length > 0 && q2GrandTotal > 0) {
+        const top = q2Grouped[0];
+        const pct = ((top.total / q2GrandTotal) * 100).toFixed(2);
+        d3.select("#kpi-q2-value").text(`${pct}%`);
+        d3.select("#kpi-q2-sub").text(`${top.group} (${Math.round(top.total).toLocaleString()})`);
+    }
+
+    //Q3
+    const q3Filtered = selectedYear === "All"
+        ? q3Data
+        : q3Data.filter(d => String(d.year) === String(selectedYear));
+
+    const allStates = ["ACT", "NSW", "NT", "Qld", "SA", "Tas", "Vic", "WA"];
+    const stateTotals = {};
+    allStates.forEach(st => {
+        stateTotals[st] = d3.sum(q3Filtered, d => Number(d[st]) || 0);
+    });
+    const q3NationalTotal = d3.sum(Object.values(stateTotals));
+
+    if (q3NationalTotal > 0) {
+        if (selectedState === "All") {
+            const easternTotal = (stateTotals.NSW || 0) + (stateTotals.Vic || 0) + (stateTotals.Qld || 0);
+            const easternPct = ((easternTotal / q3NationalTotal) * 100).toFixed(1);
+            d3.select("#kpi-q3-value").text(`${easternPct}%`);
+            d3.select("#kpi-q3-sub").text("NSW, VIC & QLD combined share");
+        } else {
+            const stVal = stateTotals[selectedState] || 0;
+            const stPct = ((stVal / q3NationalTotal) * 100).toFixed(1);
+            d3.select("#kpi-q3-value").text(`${Math.round(stVal).toLocaleString()}`);
+            d3.select("#kpi-q3-sub").text(`${selectedState} (${stPct}% of national)`);
+        }
+    }
+
+    //Q4
+    const q4Source = typeof q4Data !== "undefined" ? q4Data : (window.q4Data || []);
+    const q4Filtered = q4Source.filter(d => matchYear(d) && matchState(d));
+    
+    const q4Grouped = Array.from(
+        d3.rollup(
+            q4Filtered,
+            v => d3.sum(v, d => Number(d.cases ?? d.hospitalisations ?? d.count ?? 0) || 0),
+            d => d.ageGroup ?? d.age_group ?? d["Age group"] ?? d["Age Group"]
+        ),
+        ([age, total]) => ({ age, total: Math.round(total) })
+    ).filter(d => d.age !== undefined && d.age !== null && String(d.age).trim() !== "").sort((a, b) => b.total - a.total);
+
+    if (q4Grouped.length > 0) {
+        const peak = q4Grouped[0];
+        const yearlabel = selectedYear === "All" ? "2011-2021" : selectedYear;
+        d3.select("#kpi-q4-value").text(`${peak.age} yrs`);
+        d3.select("#kpi-q4-sub").text(`Highest: ${peak.total.toLocaleString()} cases`);
+    }
+}

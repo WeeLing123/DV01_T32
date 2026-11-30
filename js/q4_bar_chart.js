@@ -1,11 +1,14 @@
 function renderQ4FirstNations(selectedYear = "All") {
     const ageOrder = ["0-7", "8-16", "17-25", "26-39", "40-64", "65-74", "75+"];
     const filtered = selectedYear === "All" ? q4Data : q4Data.filter((d) => String(d.year) === selectedYear);
-    const groupedMap = d3.rollup(filtered, (v) => d3.sum(v, (d) => d.cases), (d) => d.ageGroup);
+    const groupedMap = d3.rollup(filtered, (v) => d3.sum(v, (d) => Number(d.cases ?? d.hospitalisation ?? d.count ?? 0) || 0), (d) => d.ageGroup ?? d.age_group ?? d["Age group"]);
 
     const ageSummary = ageOrder.filter((age) => groupedMap.has(age)).map((age) => ({
         age, count: Math.round(groupedMap.get(age))
     }));
+
+    const maxCount = d3.max(ageSummary, (d) => d.count) || 0;
+    const isTopBar = (d) => maxCount > 0 && d.count === maxCount;
 
     const { svg, innerWidth, innerHeight } = createSvg("#chart-q4", 300, 65);
 
@@ -58,8 +61,8 @@ function renderQ4FirstNations(selectedYear = "All") {
 
     svg.selectAll(".fn-bar").data(ageSummary).enter().append("rect")
         .attr("x", (d) => x(d.age)).attr("width", x.bandwidth())
-        .attr("y", (d) => y(d.count)).attr("height", (d) => innerHeight - y(d.count))
-        .attr("fill", (d) => (d.age === "17-25" ? PALETTE.orange : PALETTE.slate))
+        .attr("y", (d) => y(d.count)).attr("height", (d) => Math.max(0, innerHeight - y(d.count)))
+        .attr("fill", (d) => (isTopBar(d) ? PALETTE.orange : PALETTE.slate))
         .attr("rx", 3)
         .style("cursor", "pointer")
         .on("mouseover", function(event, d) {
@@ -71,8 +74,8 @@ function renderQ4FirstNations(selectedYear = "All") {
 
             // show tooltip
             let content = `<strong>Age Group: ${d.age}</strong><br/>Hospitalisations: <strong>${d.count.toLocaleString()}</strong>`;
-            if (d.age === "17-25") {
-                content += `<br/><span style="color: #e65100;">🔥 Peak Youth Vulnerability</span>`;
+            if (isTopBar(d)) {
+                content += `<br/><span style="color: #fb923c;">Highest in Selected Filter</span>`;
             }
 
             tooltip.style("visibility", "visible").html(content);
@@ -86,7 +89,7 @@ function renderQ4FirstNations(selectedYear = "All") {
             d3.select(this)
                 .transition()
                 .duration(150)
-                .attr("fill", d.age === "17-25" ? PALETTE.orange : PALETTE.slate);
+                .attr("fill", isTopBar(d) ? PALETTE.orange : PALETTE.slate);
 
             tooltip.style("visibility", "hidden");
         });
