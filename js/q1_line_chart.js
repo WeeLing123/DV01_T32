@@ -5,7 +5,7 @@ function renderQ1NationalTrend(selectedYear = "All") {
         return;
     }
 
-    const annotations = { 2012: "VIC/NSW Policy", 2017: "2017 Policy Adj.", 2020: "COVID-19 Dip" };
+    const annotations = { 2012: "VIC Policy Adj", 2017: "NSW Policy Adj.", 2020: "COVID-19 Dip" };
     
     const { svg, innerWidth, innerHeight } = createSvg("#chart-q1", 320, 40);
 
